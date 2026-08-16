@@ -5,15 +5,9 @@ const jwt = require("jsonwebtoken");
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 require("dotenv").config();
-
-const app = express();
-
 const port = process.env.PORT || 3000;
 
-/* =========================
-   MIDDLEWARE
-========================= */
-
+const app = express();
 app.use(
   cors({
     origin: true,
@@ -25,10 +19,6 @@ app.use(express.json());
 
 const dns = require("dns");
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
-
-/* =========================
-   FIREBASE ADMIN
-========================= */
 
 try {
   const decoded = Buffer.from(
@@ -47,9 +37,6 @@ try {
   console.error("Firebase Admin initialization failed:", error.message);
 }
 
-/* =========================
-   FIREBASE TOKEN VERIFY
-========================= */
 
 const verifyFirebaseToken = async (req, res, next) => {
   try {
@@ -82,10 +69,6 @@ const verifyFirebaseToken = async (req, res, next) => {
     });
   }
 };
-
-/* =========================
-   JWT TOKEN
-========================= */
 
 const verifyJWTToken = (req, res, next) => {
   try {
@@ -125,9 +108,6 @@ const verifyJWTToken = (req, res, next) => {
   }
 };
 
-/* =========================
-   MONGODB
-========================= */
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.n6kwrng.mongodb.net/?appName=Cluster0`;
 
@@ -139,17 +119,10 @@ const client = new MongoClient(uri, {
   },
 });
 
-/* =========================
-   DATABASE
-========================= */
 
 let productsCollection;
 let bidsCollection;
 let usersCollection;
-
-/* =========================
-   RUN SERVER
-========================= */
 
 async function run() {
   try {
@@ -160,20 +133,11 @@ async function run() {
     productsCollection = db.collection("products");
     bidsCollection = db.collection("bids");
     usersCollection = db.collection("users");
-
     console.log("MongoDB connected successfully");
-
-    /* =========================
-       ROOT API
-    ========================= */
 
     app.get("/", (req, res) => {
       res.send("Hello Smart Deals Server");
     });
-
-    /* =========================
-       JWT API
-    ========================= */
 
     app.post("/getToken", async (req, res) => {
       try {
@@ -200,10 +164,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       USERS
-    ========================= */
 
     app.post("/users", async (req, res) => {
       try {
@@ -239,10 +199,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       GET USERS
-    ========================= */
-
     app.get("/users", async (req, res) => {
       try {
         const result = await usersCollection.find().toArray();
@@ -256,10 +212,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       GET PRODUCTS
-    ========================= */
 
     app.get("/products", async (req, res) => {
       try {
@@ -282,10 +234,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       SEARCH PRODUCTS
-    ========================= */
 
     app.get("/search-product", async (req, res) => {
       try {
@@ -310,10 +258,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       LATEST PRODUCTS
-    ========================= */
-
     app.get("/latest-product", async (req, res) => {
       try {
         const result = await productsCollection
@@ -332,24 +276,18 @@ async function run() {
       }
     });
 
-    /* =========================
-       GET SINGLE PRODUCT
-    ========================= */
-
     app.get("/products/:id", async (req, res) => {
       try {
         const id = req.params.id;
 
         let result = null;
 
-        // First try ObjectId
         if (ObjectId.isValid(id)) {
           result = await productsCollection.findOne({
             _id: new ObjectId(id),
           });
         }
 
-        // If not found, try string ID
         if (!result) {
           result = await productsCollection.findOne({
             _id: id,
@@ -372,10 +310,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       CREATE PRODUCT
-    ========================= */
-
     app.post("/products", verifyFirebaseToken, async (req, res) => {
       try {
         const newProduct = req.body;
@@ -386,7 +320,6 @@ async function run() {
           });
         }
 
-        // Make sure logged-in user owns the request
         if (newProduct.email && newProduct.email !== req.token_email) {
           return res.status(403).send({
             message: "Forbidden access",
@@ -405,10 +338,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       UPDATE PRODUCT
-    ========================= */
-
     app.patch("/updateMyproduct/:id", verifyFirebaseToken, async (req, res) => {
       try {
         const id = req.params.id;
@@ -422,7 +351,6 @@ async function run() {
 
         const productId = new ObjectId(id);
 
-        // Check existing product
         const existingProduct = await productsCollection.findOne({
           _id: productId,
         });
@@ -433,7 +361,6 @@ async function run() {
           });
         }
 
-        // Check ownership
         if (
           existingProduct.email &&
           existingProduct.email !== req.token_email
@@ -469,10 +396,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       DELETE PRODUCT
-    ========================= */
 
     app.delete("/products/:id", verifyFirebaseToken, async (req, res) => {
       try {
@@ -517,10 +440,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       GET BIDS FOR A PRODUCT
-    ========================= */
-
     app.get("/products/bids/:id", async (req, res) => {
       try {
         const id = req.params.id;
@@ -543,10 +462,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       GET MY BIDS
-    ========================= */
 
     app.get("/bids", verifyFirebaseToken, async (req, res) => {
       try {
@@ -584,10 +499,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       CREATE BID
-    ========================= */
-
     app.post("/bids", verifyFirebaseToken, async (req, res) => {
       try {
         const newBid = req.body;
@@ -598,7 +509,6 @@ async function run() {
           });
         }
 
-        // Make sure buyer email matches Firebase user
         if (newBid.buyer_email && newBid.buyer_email !== req.token_email) {
           return res.status(403).send({
             message: "Forbidden access",
@@ -616,10 +526,6 @@ async function run() {
         });
       }
     });
-
-    /* =========================
-       DELETE BID
-    ========================= */
 
     app.delete("/bids/:id", verifyFirebaseToken, async (req, res) => {
       try {
@@ -664,10 +570,6 @@ async function run() {
       }
     });
 
-    /* =========================
-       MONGODB PING
-    ========================= */
-
     await client.db("admin").command({
       ping: 1,
     });
@@ -680,15 +582,11 @@ async function run() {
 
 run();
 
-/* =========================
-   VERCEL EXPORT
-========================= */
+app.get("/", (req, res) => {
+  res.send("Hello Smart Deals Server");
+});
 
 module.exports = app;
-
-/* =========================
-   LOCAL SERVER
-========================= */
 
 if (process.env.NODE_ENV !== "production") {
   app.listen(port, () => {

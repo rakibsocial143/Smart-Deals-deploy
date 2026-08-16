@@ -12,18 +12,24 @@ const jwt = require("jsonwebtoken");
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 
+
+// index.js
+const decoded = Buffer.from(process.env.FIREBASE_SERVICE_KEY, "base64").toString("utf8");
+const serviceAccount = JSON.parse(decoded);
+
 // const serviceAccount = require("./smart-deals-again-SDK-KEY.json");
 
-// initializeApp({
-//   credential: cert(serviceAccount),
-// });
 initializeApp({
-  credential: cert({
-    projectId: process.env.FIREBASE_PROJECT_ID,
-    clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-    privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-  }),
+  credential: cert(serviceAccount),
 });
+
+// initializeApp({
+//   credential: cert({
+//     projectId: process.env.FIREBASE_PROJECT_ID,
+//     clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+//     privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+//   }),
+// });
 
 
 const dns = require("dns");
@@ -325,6 +331,6 @@ app.get("/", (req, res) => {
 });
 
 module.exports = app;
-// app.listen(port, () => {
-//   console.log(`Smart server is running on port ${port}`);
-// });
+app.listen(port, () => {
+  console.log(`Smart server is running on port ${port}`);
+});

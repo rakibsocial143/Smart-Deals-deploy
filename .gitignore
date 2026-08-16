@@ -1,3 +1,5 @@
 node_modules
 .env
 smart-deals-again-SDK-KEY.json
+.vercel
+.env*

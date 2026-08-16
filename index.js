@@ -1,111 +1,134 @@
 const express = require("express");
-const app = express();
 const cors = require("cors");
-const port = process.env.PORT || 3000;
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
-require("dotenv").config();
-
-// jwt web install
-
 const jwt = require("jsonwebtoken");
-
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
+require("dotenv").config();
 
+const app = express();
 
-// index.js
-const decoded = Buffer.from(process.env.FIREBASE_SERVICE_KEY, "base64").toString("utf8");
-const serviceAccount = JSON.parse(decoded);
+const port = process.env.PORT || 3000;
 
-// const serviceAccount = require("./smart-deals-again-SDK-KEY.json");
+/* =========================
+   MIDDLEWARE
+========================= */
 
-initializeApp({
-  credential: cert(serviceAccount),
-});
+app.use(
+  cors({
+    origin: true,
+    credentials: true,
+  }),
+);
 
-// initializeApp({
-//   credential: cert({
-//     projectId: process.env.FIREBASE_PROJECT_ID,
-//     clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-//     privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-//   }),
-// });
-
+app.use(express.json());
 
 const dns = require("dns");
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
-// Meddile ware
-app.use(cors());
-app.use(express.json());
+/* =========================
+   FIREBASE ADMIN
+========================= */
 
-const verifyFireBaseToken = async (req, res, next) => {
-  const authorization = req.headers.authorization;
-  if (!authorization) {
-    return res.status(401).send({ message: "unauthorized access" });
-  }
-  const token = authorization.split(" ")[1];
+try {
+  const decoded = Buffer.from(
+    process.env.FIREBASE_SERVICE_KEY,
+    "base64",
+  ).toString("utf8");
+
+  const serviceAccount = JSON.parse(decoded);
+
+  initializeApp({
+    credential: cert(serviceAccount),
+  });
+
+  console.log("Firebase Admin initialized successfully");
+} catch (error) {
+  console.error("Firebase Admin initialization failed:", error.message);
+}
+
+/* =========================
+   FIREBASE TOKEN VERIFY
+========================= */
+
+const verifyFirebaseToken = async (req, res, next) => {
   try {
+    const authorization = req.headers.authorization;
+
+    if (!authorization) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
+
+    const token = authorization.split(" ")[1];
+
+    if (!token) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
+
     const decoded = await getAuth().verifyIdToken(token);
-    console.log("inside token", decoded);
+
     req.token_email = decoded.email;
+
     next();
-  } catch {
-    return res.status(401).send({ message: "unauthorized access" });
+  } catch (error) {
+    console.error("Firebase token verification failed:", error.message);
+
+    return res.status(401).send({
+      message: "Unauthorized access",
+    });
   }
 };
 
-// const logger = (req, res, next) => {
-//   console.log("logging info");
-//   next();
-// };
+/* =========================
+   JWT TOKEN
+========================= */
 
-// const verifyFireBaseToken = async (req, res, next) => {
-//   const authorization = req.headers.authorization;
-//   if (!authorization) {
-//     return res.status(401).send({ message: "unauthorizad access" });
-//   }
+const verifyJWTToken = (req, res, next) => {
+  try {
+    const authorization = req.headers.authorization;
 
-//   const token = authorization.split(" ")[1];
-//   if (!token) {
-//     return res.status(401).send({ message: "unauthorizad access" });
-//   }
+    if (!authorization) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
 
-//   try {
-//     const decoded = await getAuth().verifyIdToken(token);
-//     console.log("inside token", decoded);
-//     req.token_email = decoded.email;
-//     next();
-//   } catch {
-//     return res.status(401).send({ message: "unauthorizad access" });
-//   }
-// };
+    const token = authorization.split(" ")[1];
 
-// const verifyJWTToken = (req, res, next) => {
+    if (!token) {
+      return res.status(401).send({
+        message: "Unauthorized access",
+      });
+    }
 
-//   const authorization = req.headers.authorization;
+    jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
+      if (error) {
+        return res.status(401).send({
+          message: "Unauthorized access",
+        });
+      }
 
-//   if (!authorization) {
-//     return res.status(401).send({ message: 'unauthorized access' });
-//   }
+      req.token_email = decoded.email;
 
-//   const token = authorization.split(' ')[1];
+      next();
+    });
+  } catch (error) {
+    console.error("JWT verification error:", error.message);
 
-//   if (!token) {
-//     return res.status(401).send({ message: 'unauthorized access' });
-//   }
+    return res.status(401).send({
+      message: "Unauthorized access",
+    });
+  }
+};
 
-//   jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
-//     if (error) {
-//       return res.status(401).send({ message: 'unauthorized access' });
-//     }
-//     req.token_email = decoded.email;
-//     next();
-//   });
-// };
+/* =========================
+   MONGODB
+========================= */
 
-// uri password: XRcJNCKJsz9zQZy1 username: smartdb
-// const uri = "mongodb+srv://smartdb:XRcJNCKJsz9zQZy1@cluster0.n6kwrng.mongodb.net/?appName=Cluster0";
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.n6kwrng.mongodb.net/?appName=Cluster0`;
 
 const client = new MongoClient(uri, {
@@ -116,221 +139,559 @@ const client = new MongoClient(uri, {
   },
 });
 
+/* =========================
+   DATABASE
+========================= */
+
+let productsCollection;
+let bidsCollection;
+let usersCollection;
+
+/* =========================
+   RUN SERVER
+========================= */
+
 async function run() {
   try {
     await client.connect();
 
     const db = client.db("smart_db");
-    const productsCollection = db.collection("products");
-    const bidsCollection = db.collection("bids");
-    const usersCollection = db.collection("users");
 
-    // jwt related apis
+    productsCollection = db.collection("products");
+    bidsCollection = db.collection("bids");
+    usersCollection = db.collection("users");
+
+    console.log("MongoDB connected successfully");
+
+    /* =========================
+       ROOT API
+    ========================= */
+
+    app.get("/", (req, res) => {
+      res.send("Hello Smart Deals Server");
+    });
+
+    /* =========================
+       JWT API
+    ========================= */
+
     app.post("/getToken", async (req, res) => {
-      const loggedUser = req.body;
-      const token = jwt.sign(loggedUser, process.env.JWT_SECRET, {
-        expiresIn: "1h",
-      });
-      res.send({ token: token });
+      try {
+        const loggedUser = req.body;
+
+        if (!loggedUser?.email) {
+          return res.status(400).send({
+            message: "Email is required",
+          });
+        }
+
+        const token = jwt.sign(loggedUser, process.env.JWT_SECRET, {
+          expiresIn: "1h",
+        });
+
+        res.send({
+          token,
+        });
+      } catch (error) {
+        console.error("JWT creation error:", error);
+
+        res.status(500).send({
+          message: "Failed to create token",
+        });
+      }
     });
 
-    // usrs apis
+    /* =========================
+       USERS
+    ========================= */
+
     app.post("/users", async (req, res) => {
-      const newUser = req.body;
+      try {
+        const newUser = req.body;
 
-      const email = req.body.email;
-      const query = { email: email };
-      const existingUser = await usersCollection.findOne(query);
-      if (existingUser) {
-        res.send("users already existing do not need to add");
-      } else {
+        if (!newUser?.email) {
+          return res.status(400).send({
+            message: "Email is required",
+          });
+        }
+
+        const query = {
+          email: newUser.email,
+        };
+
+        const existingUser = await usersCollection.findOne(query);
+
+        if (existingUser) {
+          return res.send({
+            message: "User already exists",
+          });
+        }
+
         const result = await usersCollection.insertOne(newUser);
+
         res.send(result);
+      } catch (error) {
+        console.error("Create user error:", error);
+
+        res.status(500).send({
+          message: "Failed to create user",
+        });
       }
     });
 
-    // Products API
+    /* =========================
+       GET USERS
+    ========================= */
+
+    app.get("/users", async (req, res) => {
+      try {
+        const result = await usersCollection.find().toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Get users error:", error);
+
+        res.status(500).send({
+          message: "Failed to get users",
+        });
+      }
+    });
+
+    /* =========================
+       GET PRODUCTS
+    ========================= */
+
     app.get("/products", async (req, res) => {
-      const email = req.query.email;
-      const query = {};
-      if (email) {
-        query.email = email;
+      try {
+        const email = req.query.email;
+
+        const query = {};
+
+        if (email) {
+          query.email = email;
+        }
+
+        const result = await productsCollection.find(query).toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Get products error:", error);
+
+        res.status(500).send({
+          message: "Failed to get products",
+        });
       }
-
-      const cursor = productsCollection.find(query);
-      const result = await cursor.toArray();
-      res.send(result);
     });
 
-    // search products functions
+    /* =========================
+       SEARCH PRODUCTS
+    ========================= */
+
     app.get("/search-product", async (req, res) => {
-      const search = req.query.search;
+      try {
+        const search = req.query.search || "";
 
-      const query = {
-            title: {
-              $regex: search,
-              $options: "i",
-            },
-      };
-      const result = await productsCollection.find(query).toArray();
-      res.send(result);
+        const query = {
+          title: {
+            $regex: search,
+            $options: "i",
+          },
+        };
+
+        const result = await productsCollection.find(query).toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Search product error:", error);
+
+        res.status(500).send({
+          message: "Failed to search products",
+        });
+      }
     });
+
+    /* =========================
+       LATEST PRODUCTS
+    ========================= */
 
     app.get("/latest-product", async (req, res) => {
-      const cursor = productsCollection.find().sort({ created_at: 1 }).limit(6);
-      const result = await cursor.toArray();
-      res.send(result);
+      try {
+        const result = await productsCollection
+          .find()
+          .sort({ created_at: -1 })
+          .limit(6)
+          .toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Latest products error:", error);
+
+        res.status(500).send({
+          message: "Failed to get latest products",
+        });
+      }
     });
 
-    // app.get("/products/:id", async (req, res) => {
-    //   const id = req.params.id;
-    //   const query = { _id: id };
-    //   const result = await productsCollection.findOne(query);
-    //   res.send(result);
-    // });
+    /* =========================
+       GET SINGLE PRODUCT
+    ========================= */
+
     app.get("/products/:id", async (req, res) => {
-      const id = req.params.id;
-      let result = await productsCollection.findOne({ _id: id });
-      if (!result && ObjectId.isValid(id)) {
-        result = await productsCollection.findOne({ _id: new ObjectId(id) });
-      }
-      res.send(result);
-    });
+      try {
+        const id = req.params.id;
 
-    app.post("/products", verifyFireBaseToken, async (req, res) => {
-      console.log("headers in the post:", req.headers);
-      const newProduct = req.body;
-      const result = await productsCollection.insertOne(newProduct);
-      res.send(result);
-    });
+        let result = null;
 
-    app.patch("/updateMyproduct/:id", async (req, res) => {
-      const id = req.params.id;
-      const upProduct = req.body;
-      const query = { _id: new ObjectId(id) };
-      const update = {
-        $set: {
-          created_at: upProduct.created_at,
-          image: upProduct.image,
-          price_max: upProduct.price_max,
-          price_min: upProduct.price_min,
-          title: upProduct.title,
-        },
-      };
-
-      const result = await productsCollection.updateOne(query, update);
-      res.send(result);
-    });
-
-    app.delete("/products/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await productsCollection.deleteOne(query);
-      res.send(result);
-    });
-
-    // bids related api make
-    app.get("/bids", verifyFireBaseToken, async (req, res) => {
-      const email = req.query.email;
-      const query = {};
-      if (email) {
-        query.buyer_email = email;
-        if (email !== req.token_email) {
-          return res.status(403).send({ message: "forbidden access" });
+        // First try ObjectId
+        if (ObjectId.isValid(id)) {
+          result = await productsCollection.findOne({
+            _id: new ObjectId(id),
+          });
         }
-      }
 
-      const cursor = bidsCollection.find(query);
-      const result = await cursor.toArray();
-      res.send(result);
+        // If not found, try string ID
+        if (!result) {
+          result = await productsCollection.findOne({
+            _id: id,
+          });
+        }
+
+        if (!result) {
+          return res.status(404).send({
+            message: "Product not found",
+          });
+        }
+
+        res.send(result);
+      } catch (error) {
+        console.error("Get single product error:", error);
+
+        res.status(500).send({
+          message: "Failed to get product",
+        });
+      }
     });
 
-    // app.get('/bids',verifyFireBaseToken, async (req, res) => {
-    //   const email = req.query.email;
-    //   const query = {};
-    //   if(email){
-    //     query.buyer_email = email;
-    //     if(email !== req.token_email){
-    //       return res.status(403).send({message: 'forbidden access'})
-    //     }
-    //   };
+    /* =========================
+       CREATE PRODUCT
+    ========================= */
 
-    //   // verify user have access to see this data
-    //   // if(email !== req.token_email){
-    //   //   return res.status(403).send({message: 'forbidden access'})
-    //   // }
+    app.post("/products", verifyFirebaseToken, async (req, res) => {
+      try {
+        const newProduct = req.body;
 
-    //   const cursor = bidsCollection.find(query);
-    //   const result = await cursor.toArray();
-    //   res.send(result);
+        if (!newProduct) {
+          return res.status(400).send({
+            message: "Product data is required",
+          });
+        }
 
-    // })
+        // Make sure logged-in user owns the request
+        if (newProduct.email && newProduct.email !== req.token_email) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
 
-    // app.get('/bids' , logger, verifyFireBaseToken, async ( req, res ) => {
+        const result = await productsCollection.insertOne(newProduct);
 
-    //   console.log('headers: ',req)
-    //   const email = req.query.email;
-    //   const query = {};
-    //   if(email){
-    //     if(email !== req.user_email){
-    //       return res.status(403).send({message: "forbiden access"})
-    //     }
-    //     query.buyer_email = email;
-    //   }
-    //   const cursor = bidsCollection.find(query);
-    //   const result = await cursor.toArray();
-    //   res.send(result);
-    // })
+        res.send(result);
+      } catch (error) {
+        console.error("Create product error:", error);
+
+        res.status(500).send({
+          message: "Failed to create product",
+        });
+      }
+    });
+
+    /* =========================
+       UPDATE PRODUCT
+    ========================= */
+
+    app.patch("/updateMyproduct/:id", verifyFirebaseToken, async (req, res) => {
+      try {
+        const id = req.params.id;
+        const upProduct = req.body;
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({
+            message: "Invalid product ID",
+          });
+        }
+
+        const productId = new ObjectId(id);
+
+        // Check existing product
+        const existingProduct = await productsCollection.findOne({
+          _id: productId,
+        });
+
+        if (!existingProduct) {
+          return res.status(404).send({
+            message: "Product not found",
+          });
+        }
+
+        // Check ownership
+        if (
+          existingProduct.email &&
+          existingProduct.email !== req.token_email
+        ) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
+
+        const update = {
+          $set: {
+            created_at: upProduct.created_at,
+            image: upProduct.image,
+            price_max: upProduct.price_max,
+            price_min: upProduct.price_min,
+            title: upProduct.title,
+          },
+        };
+
+        const result = await productsCollection.updateOne(
+          {
+            _id: productId,
+          },
+          update,
+        );
+
+        res.send(result);
+      } catch (error) {
+        console.error("Update product error:", error);
+
+        res.status(500).send({
+          message: "Failed to update product",
+        });
+      }
+    });
+
+    /* =========================
+       DELETE PRODUCT
+    ========================= */
+
+    app.delete("/products/:id", verifyFirebaseToken, async (req, res) => {
+      try {
+        const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({
+            message: "Invalid product ID",
+          });
+        }
+
+        const productId = new ObjectId(id);
+
+        const product = await productsCollection.findOne({
+          _id: productId,
+        });
+
+        if (!product) {
+          return res.status(404).send({
+            message: "Product not found",
+          });
+        }
+
+        // Ownership check
+        if (product.email && product.email !== req.token_email) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
+
+        const result = await productsCollection.deleteOne({
+          _id: productId,
+        });
+
+        res.send(result);
+      } catch (error) {
+        console.error("Delete product error:", error);
+
+        res.status(500).send({
+          message: "Failed to delete product",
+        });
+      }
+    });
+
+    /* =========================
+       GET BIDS FOR A PRODUCT
+    ========================= */
 
     app.get("/products/bids/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { productId: id };
-      const cursor = bidsCollection.find(query).sort({ bid_price: -1 });
-      const result = await cursor.toArray();
-      res.send(result);
-    });
+      try {
+        const id = req.params.id;
 
-    app.get("/bids", async (req, res) => {
-      const email = req.query.email;
-      const query = {};
+        const query = {
+          productId: id,
+        };
 
-      if (query.email) {
-        query.buyer_email = email;
+        const result = await bidsCollection
+          .find(query)
+          .sort({ bid_price: -1 })
+          .toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Get product bids error:", error);
+
+        res.status(500).send({
+          message: "Failed to get product bids",
+        });
       }
-
-      const cursor = bidsCollection.find(query).sort({ bid_price: -1 });
-      const result = await cursor.toArray();
-      res.send(result);
     });
 
-    app.post("/bids", async (req, res) => {
-      const newProduct = req.body;
-      const result = await bidsCollection.insertOne(newProduct);
-      res.send(result);
+    /* =========================
+       GET MY BIDS
+    ========================= */
+
+    app.get("/bids", verifyFirebaseToken, async (req, res) => {
+      try {
+        const email = req.query.email;
+
+        if (!email) {
+          return res.status(400).send({
+            message: "Email is required",
+          });
+        }
+
+        // User can only see own bids
+        if (email !== req.token_email) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
+
+        const query = {
+          buyer_email: email,
+        };
+
+        const result = await bidsCollection
+          .find(query)
+          .sort({ bid_price: -1 })
+          .toArray();
+
+        res.send(result);
+      } catch (error) {
+        console.error("Get bids error:", error);
+
+        res.status(500).send({
+          message: "Failed to get bids",
+        });
+      }
     });
 
-    app.delete("/bids/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await bidsCollection.deleteOne(query);
-      res.send(result);
+    /* =========================
+       CREATE BID
+    ========================= */
+
+    app.post("/bids", verifyFirebaseToken, async (req, res) => {
+      try {
+        const newBid = req.body;
+
+        if (!newBid) {
+          return res.status(400).send({
+            message: "Bid data is required",
+          });
+        }
+
+        // Make sure buyer email matches Firebase user
+        if (newBid.buyer_email && newBid.buyer_email !== req.token_email) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
+
+        const result = await bidsCollection.insertOne(newBid);
+
+        res.send(result);
+      } catch (error) {
+        console.error("Create bid error:", error);
+
+        res.status(500).send({
+          message: "Failed to create bid",
+        });
+      }
     });
 
-    await client.db("admin").command({ ping: 1 });
-    console.log(
-      "Pinged your deployment. You successfully connected to MongoDB!",
-    );
-  } finally {
+    /* =========================
+       DELETE BID
+    ========================= */
+
+    app.delete("/bids/:id", verifyFirebaseToken, async (req, res) => {
+      try {
+        const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({
+            message: "Invalid bid ID",
+          });
+        }
+
+        const bidId = new ObjectId(id);
+
+        const bid = await bidsCollection.findOne({
+          _id: bidId,
+        });
+
+        if (!bid) {
+          return res.status(404).send({
+            message: "Bid not found",
+          });
+        }
+
+        // Ownership check
+        if (bid.buyer_email && bid.buyer_email !== req.token_email) {
+          return res.status(403).send({
+            message: "Forbidden access",
+          });
+        }
+
+        const result = await bidsCollection.deleteOne({
+          _id: bidId,
+        });
+
+        res.send(result);
+      } catch (error) {
+        console.error("Delete bid error:", error);
+
+        res.status(500).send({
+          message: "Failed to delete bid",
+        });
+      }
+    });
+
+    /* =========================
+       MONGODB PING
+    ========================= */
+
+    await client.db("admin").command({
+      ping: 1,
+    });
+
+    console.log("Pinged MongoDB successfully!");
+  } catch (error) {
+    console.error("MongoDB connection error:", error);
   }
 }
 
-run().catch(console.dir);
+run();
 
-app.get("/", (req, res) => {
-  res.send("Hello Smart Server");
-});
+/* =========================
+   VERCEL EXPORT
+========================= */
 
 module.exports = app;
-app.listen(port, () => {
-  console.log(`Smart server is running on port ${port}`);
-});
+
+/* =========================
+   LOCAL SERVER
+========================= */
+
+if (process.env.NODE_ENV !== "production") {
+  app.listen(port, () => {
+    console.log(`Smart Deals server running on port ${port}`);
+  });
+}
